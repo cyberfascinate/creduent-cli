@@ -16,7 +16,7 @@
 
 import http from "node:http";
 import crypto from "node:crypto";
-import { exec } from "node:child_process";
+import { execFile } from "node:child_process";
 import { resolveTxt } from "node:dns/promises";
 
 export interface DomainConnectSettings {
@@ -102,16 +102,36 @@ export async function discoverDomainConnect(domain: string): Promise<DomainConne
 }
 
 /**
- * Launches the system's default browser across platforms.
+ * Validates that a browser launch URL uses HTTPS and contains no whitespace/control characters.
+ */
+export function validateBrowserUrl(rawUrl: string): string {
+    let parsed: URL;
+    try {
+        parsed = new URL(rawUrl);
+    } catch {
+        throw new Error(`Invalid browser URL: ${rawUrl}`);
+    }
+    if (parsed.protocol !== "https:") {
+        throw new Error(`Unsafe browser URL protocol '${parsed.protocol}'; only 'https:' is allowed`);
+    }
+    if (/[\r\n\0]/.test(rawUrl)) {
+        throw new Error("Unsafe control characters in browser URL");
+    }
+    return parsed.toString();
+}
+
+/**
+ * Launches the system's default browser across platforms without shell interpolation.
  */
 export function openBrowser(url: string): void {
+    const safeUrl = validateBrowserUrl(url);
     const platform = process.platform;
     if (platform === "win32") {
-        exec(`start "" "${url}"`);
+        execFile("rundll32", ["url.dll,FileProtocolHandler", safeUrl], { shell: false });
     } else if (platform === "darwin") {
-        exec(`open "${url}"`);
+        execFile("open", [safeUrl], { shell: false });
     } else {
-        exec(`xdg-open "${url}"`);
+        execFile("xdg-open", [safeUrl], { shell: false });
     }
 }
 

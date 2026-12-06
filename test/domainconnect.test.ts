@@ -1,6 +1,6 @@
 import { test, describe } from "node:test";
 import assert from "node:assert";
-import { discoverDomainConnect } from "../src/domainconnect.js";
+import { discoverDomainConnect, validateBrowserUrl } from "../src/domainconnect.js";
 import { parseFlags } from "../src/cli.js";
 
 describe("Domain Connect Module Tests", () => {
@@ -22,6 +22,14 @@ describe("Domain Connect Module Tests", () => {
 
         assert.strictEqual(flags["auto-dns"], "true");
         assert.strictEqual(flags["cloudflare-token"], "cf_tok_12345");
+    });
+
+    test("validateBrowserUrl allows https URLs and rejects unsafe protocols or control chars", () => {
+        const ok = validateBrowserUrl("https://dash.cloudflare.com/domainconnect?domain=example.com");
+        assert.ok(ok.startsWith("https://dash.cloudflare.com/"));
+        assert.throws(() => validateBrowserUrl("javascript:alert(1)"), /Unsafe browser URL protocol/i);
+        assert.throws(() => validateBrowserUrl("http://example.com/callback"), /Unsafe browser URL protocol/i);
+        assert.throws(() => validateBrowserUrl("https://example.com/\ncalc"), /control characters|Invalid browser URL/i);
     });
 });
 
