@@ -23,6 +23,7 @@ The Creduent CLI allows developers, operators, and agent hosts to initialize age
 - **Command-Line Native**: Lightweight and fast terminal utility optimized for scripts, pipelines, and DevOps workflows.
 - **Full Registry Integration**: Seamlessly register new agents, resolve identity records, and perform cryptographic signature validation.
 - **Custom Registry Selection**: Target private or custom local registry instances using the `--base-url` parameter.
+- **Federation & Third-Party Endorsements (`CREDUENT-005`)**: Inspect Root-attested Node registries (`creduent federation nodes`, `creduent federation metadata <url>`) and verify or list third-party endorsements (`creduent endorse verify <file>`, `creduent endorse list <uri>`).
 - **No Complex Configuration**: Simply install and run, no local database setup required.
 
 ---

@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [2.7.0] - 2026-12-08
+
+### Added
+- **`creduent federation` & `creduent endorse` Commands (`CREDUENT-005`)**: Added `src/federation.ts` and CLI subcommands `federation nodes`, `federation metadata <url>`, `endorse verify <file>`, and `endorse list <uri>` with SSRF validation and local Ed25519 endorsement verification (`test/federation.test.ts`).
+
 ## [2.5.0] - 2026-12-06
 
 ### Added

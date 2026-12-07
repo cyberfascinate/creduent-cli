@@ -23,6 +23,12 @@ import { resolveAgent, verifyAgent, registerAgent, revokeAgent, CreduentError, A
 import { generateKeys, signDocument, signPayload } from "./crypto.js";
 import { runDomainConnectLoopback, provisionCloudflareDirect } from "./domainconnect.js";
 import { auditDomain } from "./audit.js";
+import {
+    fetchFederationNodes,
+    fetchRegistryMetadata,
+    fetchAgentEndorsements,
+    verifyThirdPartyEndorsement,
+} from "./federation.js";
 import { ClientOptions } from "./types.js";
 
 // Read version dynamically — works in both ESM and CJS builds
@@ -66,6 +72,10 @@ GitHub: https://github.com/idevsec/creduent-cli\x1b[0m
   \x1b[1mdiscover\x1b[0m \x1b[33m<uri>\x1b[0m \x1b[35m[opts]\x1b[0m        \x1b[90mDiscover an agent's capabilities (supports authentication)\x1b[0m
   \x1b[1mdid resolve\x1b[0m \x1b[33m<agent-id|did>\x1b[0m   \x1b[90mResolve agent URI/DID to W3C DID Document & aliases\x1b[0m
   \x1b[1maudit\x1b[0m \x1b[33m<domain|uri>\x1b[0m \x1b[35m[--json]\x1b[0m \x1b[90mRun end-to-end cryptographic and DNSSEC diagnostics\x1b[0m
+  \x1b[1mfederation nodes\x1b[0m          \x1b[90mList Root-attested federated Node registries\x1b[0m
+  \x1b[1mfederation metadata\x1b[0m \x1b[33m<url>\x1b[0m \x1b[90mFetch /.well-known/creduent-registry.json metadata\x1b[0m
+  \x1b[1mendorse verify\x1b[0m \x1b[33m<file>\x1b[0m     \x1b[90mVerify a third-party endorsement JSON locally\x1b[0m
+  \x1b[1mendorse list\x1b[0m \x1b[33m<uri>\x1b[0m        \x1b[90mList active third-party endorsements for an agent\x1b[0m
   \x1b[1mrevoke\x1b[0m \x1b[35m[options]\x1b[0m            \x1b[90mPermanently revoke an agent's attestation (irreversible)\x1b[0m
 
 \x1b[1m\x1b[35mGLOBAL OPTIONS:\x1b[0m
@@ -907,6 +917,63 @@ async function main() {
             } else {
                 console.error(`\x1b[1m\x1b[31mUnexpected error:\x1b[0m ${err.message || err}`);
             }
+            process.exit(1);
+        }
+    } else if (command === "federation") {
+        const sub = args[1];
+        try {
+            if (sub === "nodes") {
+                const data = await fetchFederationNodes(flags["base-url"] || undefined);
+                console.log(JSON.stringify(data, null, 2));
+            } else if (sub === "metadata") {
+                const targetUrl = args[2];
+                if (!targetUrl) {
+                    console.error("Usage: creduent federation metadata <https://registry-url>");
+                    process.exit(1);
+                }
+                const meta = await fetchRegistryMetadata(targetUrl);
+                console.log(JSON.stringify(meta, null, 2));
+            } else {
+                console.error("Usage: creduent federation <nodes|metadata> [url]");
+                process.exit(1);
+            }
+        } catch (err: any) {
+            console.error(`Federation command failed: ${err?.message || err}`);
+            process.exit(1);
+        }
+    } else if (command === "endorse") {
+        const sub = args[1];
+        try {
+            if (sub === "verify") {
+                const filePath = args[2];
+                if (!filePath) {
+                    console.error("Usage: creduent endorse verify <endorsement.json> [--agent <uri>] [--claim-type <type>]");
+                    process.exit(1);
+                }
+                const raw = await fs.readFile(resolve(filePath), "utf-8");
+                const endorsement = JSON.parse(raw);
+                const expectedAgentId = flags["agent"];
+                const requiredClaimType = flags["claim-type"];
+                const res = await verifyThirdPartyEndorsement(endorsement, {
+                    expectedAgentId,
+                    requiredClaimType,
+                });
+                console.log(JSON.stringify(res, null, 2));
+                if (!res.valid) process.exit(1);
+            } else if (sub === "list") {
+                const agentUri = args[2];
+                if (!agentUri) {
+                    console.error("Usage: creduent endorse list <agent-uri>");
+                    process.exit(1);
+                }
+                const data = await fetchAgentEndorsements(agentUri, flags["base-url"] || undefined);
+                console.log(JSON.stringify(data, null, 2));
+            } else {
+                console.error("Usage: creduent endorse <verify|list> <target>");
+                process.exit(1);
+            }
+        } catch (err: any) {
+            console.error(`Endorse command failed: ${err?.message || err}`);
             process.exit(1);
         }
     } else {
