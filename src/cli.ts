@@ -29,6 +29,7 @@ import {
     fetchAgentEndorsements,
     verifyThirdPartyEndorsement,
     discoverAgentsByCapability,
+    verifyEphemeralPointerOffline,
 } from "./federation.js";
 import { ClientOptions } from "./types.js";
 
@@ -994,6 +995,54 @@ async function main() {
             }
         } catch (err: any) {
             console.error(`Endorse command failed: ${err?.message || err}`);
+            process.exit(1);
+        }
+    } else if (command === "ephemeral") {
+        const sub = args[1];
+        try {
+            if (sub === "verify") {
+                const filePath = args[2];
+                if (!filePath) {
+                    console.error(
+                        "Usage: creduent ephemeral verify <pointer.json> [--parent-pubkey <ed25519:...>] [--capability <cap>]"
+                    );
+                    process.exit(1);
+                }
+                const raw = await fs.readFile(resolve(filePath), "utf-8");
+                const pointer = JSON.parse(raw);
+                let parentPub = flags["parent-pubkey"];
+                let parentCaps: string[] | undefined;
+                if (!parentPub) {
+                    const parentId = String(pointer?.parent_agent_id ?? "");
+                    if (!parentId) {
+                        console.error("Pointer missing parent_agent_id; pass --parent-pubkey.");
+                        process.exit(1);
+                    }
+                    const { verify } = await import("@idevsec/creduent");
+                    const parentRes: any = await verify(parentId);
+                    if (!parentRes?.valid || !parentRes?.document) {
+                        console.error(`Parent resolution failed: ${parentRes?.reason || "invalid"}`);
+                        process.exit(1);
+                    }
+                    parentPub =
+                        parentRes.document.public_key ||
+                        parentRes.document.identity?.keys?.[0]?.public_key;
+                    parentCaps =
+                        parentRes.document.capabilities ||
+                        parentRes.document.policy?.capabilities;
+                }
+                const res = await verifyEphemeralPointerOffline(pointer, parentPub, {
+                    parentCapabilities: parentCaps,
+                    requiredCapability: flags["capability"] || undefined,
+                });
+                console.log(JSON.stringify(res, null, 2));
+                if (!res.valid) process.exit(1);
+            } else {
+                console.error("Usage: creduent ephemeral verify <pointer.json> --parent-pubkey <ed25519:...>");
+                process.exit(1);
+            }
+        } catch (err: any) {
+            console.error(`Ephemeral command failed: ${err?.message || err}`);
             process.exit(1);
         }
     } else {

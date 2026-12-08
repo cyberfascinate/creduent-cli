@@ -179,3 +179,55 @@ export async function discoverAgentsByCapability(opts: CapabilityQueryOptions): 
     return res.json();
 }
 
+export async function verifyEphemeralPointerOffline(
+    pointer: Record<string, any>,
+    parentPublicKey: string,
+    opts: {
+        parentCapabilities?: string[];
+        requiredCapability?: string;
+        maxTtlSeconds?: number;
+    } = {}
+): Promise<{ valid: boolean; subagent_id: string; reason: string }> {
+    const parentId = String(pointer?.parent_agent_id ?? "");
+    const subId = String(pointer?.subagent_id ?? "");
+    const subPub = String(pointer?.subagent_public_key ?? "");
+    const caps: string[] = Array.isArray(pointer?.capabilities) ? pointer.capabilities : [];
+    const fail = (reason: string) => ({ valid: false, subagent_id: subId, reason });
+
+    if (pointer?.type !== "EphemeralSubagentPointer") return fail("Invalid pointer type");
+    if (!parentId || !subId.startsWith(`${parentId.split("#")[0]}#ephemeral:`)) {
+        return fail("subagent_id must be anchored to parent_agent_id#ephemeral:");
+    }
+    if (!subPub.startsWith("ed25519:")) return fail("Invalid subagent_public_key");
+
+    const issuedMs = Date.parse(String(pointer?.issued_at ?? ""));
+    const expiresMs = Date.parse(String(pointer?.expires_at ?? ""));
+    if (!Number.isFinite(issuedMs) || !Number.isFinite(expiresMs)) {
+        return fail("Invalid issued_at or expires_at timestamp");
+    }
+    if (expiresMs <= Date.now()) return fail("Ephemeral pointer expired");
+
+    const maxTtl = opts.maxTtlSeconds ?? 3600;
+    const ttlSec = (expiresMs - issuedMs) / 1000;
+    if (ttlSec <= 0 || ttlSec > maxTtl) return fail(`Ephemeral pointer TTL exceeds ${maxTtl}s`);
+
+    if (opts.parentCapabilities) {
+        const allowed = new Set(opts.parentCapabilities);
+        if (!allowed.has("*") && caps.some((c) => !allowed.has(c))) {
+            return fail("Privilege escalation: capabilities exceed parent capabilities");
+        }
+    }
+    if (opts.requiredCapability && !caps.includes(opts.requiredCapability) && !caps.includes("*")) {
+        return fail(`Required capability '${opts.requiredCapability}' missing`);
+    }
+
+    const sigB64 = String(pointer?.signature ?? "");
+    if (!sigB64) return fail("Missing signature");
+    const unsigned: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(pointer)) {
+        if (k !== "signature") unsigned[k] = v;
+    }
+    const ok = await verifySignature(parentPublicKey, sigB64, canonicalize(unsigned));
+    return ok ? { valid: true, subagent_id: subId, reason: "ok" } : fail("Invalid signature");
+}
+

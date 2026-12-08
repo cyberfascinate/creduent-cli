@@ -4,6 +4,7 @@ import { canonicalize } from "@idevsec/creduent";
 import {
     assertSafeHttpsUrl,
     discoverAgentsByCapability,
+    verifyEphemeralPointerOffline,
     verifyThirdPartyEndorsement,
 } from "../src/federation.js";
 
@@ -83,5 +84,41 @@ test("discoverAgentsByCapability enforces SSRF and minimal disclosure query para
     } finally {
         globalThis.fetch = originalFetch;
     }
+});
+
+test("verifyEphemeralPointerOffline verifies valid pointer and rejects escalation", async () => {
+    const kp = await globalThis.crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
+    const rawPub = new Uint8Array(await globalThis.crypto.subtle.exportKey("raw", kp.publicKey));
+    const parentPub = "ed25519:" + Buffer.from(rawPub).toString("base64");
+    const now = Date.now();
+    const payload = {
+        version: "1.0",
+        type: "EphemeralSubagentPointer",
+        parent_agent_id: "creduent://acme.com/orch",
+        subagent_id: "creduent://acme.com/orch#ephemeral:1234",
+        subagent_public_key: parentPub,
+        capabilities: ["invoice.read"],
+        issued_at: new Date(now).toISOString(),
+        expires_at: new Date(now + 600_000).toISOString(),
+        ttl_seconds: 600,
+        nonce: "1234",
+    };
+    const sig = await globalThis.crypto.subtle.sign(
+        "Ed25519",
+        kp.privateKey,
+        new TextEncoder().encode(canonicalize(payload))
+    );
+    const pointer = { ...payload, signature: Buffer.from(sig).toString("base64") };
+
+    const ok = await verifyEphemeralPointerOffline(pointer, parentPub, {
+        parentCapabilities: ["invoice.read", "audit.log"],
+        requiredCapability: "invoice.read",
+    });
+    assert.equal(ok.valid, true);
+
+    const esc = await verifyEphemeralPointerOffline(pointer, parentPub, {
+        parentCapabilities: ["audit.log"],
+    });
+    assert.equal(esc.valid, false);
 });
 
