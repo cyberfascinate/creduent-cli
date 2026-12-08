@@ -4,6 +4,7 @@ import { canonicalize } from "@idevsec/creduent";
 import {
     assertSafeHttpsUrl,
     discoverAgentsByCapability,
+    projectAgentFacts,
     verifyEphemeralPointerOffline,
     verifyThirdPartyEndorsement,
 } from "../src/federation.js";
@@ -120,5 +121,22 @@ test("verifyEphemeralPointerOffline verifies valid pointer and rejects escalatio
         parentCapabilities: ["audit.log"],
     });
     assert.equal(esc.valid, false);
+});
+
+test("projectAgentFacts exports NANDA AgentFacts and OASF", () => {
+    const att = {
+        agent_id: "creduent://acme.com/billing",
+        level: "verified",
+        public_key: "ed25519:abc",
+        endpoint: "https://agents.acme.com/billing",
+        protocol: "mcp",
+        capabilities: ["invoice.read"],
+    };
+    const nanda = projectAgentFacts(att, "nanda");
+    assert.equal(nanda.schema, "nanda:AgentFacts/v1");
+    assert.equal(nanda.did, "did:creduent:acme.com:billing");
+    const oasf = projectAgentFacts(att, "oasf");
+    assert.equal(oasf.schema_version, "0.7.0");
+    assert.deepEqual(oasf.skills, [{ name: "invoice.read" }]);
 });
 

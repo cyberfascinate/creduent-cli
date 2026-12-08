@@ -231,3 +231,62 @@ export async function verifyEphemeralPointerOffline(
     return ok ? { valid: true, subagent_id: subId, reason: "ok" } : fail("Invalid signature");
 }
 
+export function projectAgentFacts(
+    agent: Record<string, any>,
+    format: "nanda" | "oasf" = "nanda"
+): Record<string, any> {
+    const ident = typeof agent?.identity === "object" && agent.identity ? agent.identity : {};
+    const policy = typeof agent?.policy === "object" && agent.policy ? agent.policy : {};
+    const agentId = String(agent?.agent_id || ident.agent_id || "").trim();
+    if (!agentId) {
+        throw new Error("agent_id is required to export AgentFacts");
+    }
+    const clean = agentId.replace(/^[a-z]+:\/\//i, "").split("#")[0];
+    const parts = clean.split("/");
+    const did = parts.length >= 2 ? `did:creduent:${parts[0]}:${parts.slice(1).join(":")}` : agentId;
+    const pubKey = agent?.public_key || ident?.keys?.[0]?.public_key || "";
+    const endpoint = agent?.endpoint || ident?.endpoint || "";
+    const caps: string[] = Array.isArray(agent?.capabilities)
+        ? agent.capabilities
+        : Array.isArray(policy?.capabilities)
+        ? policy.capabilities
+        : [];
+    const protocol = agent?.protocol || ident?.protocol || "https";
+    const trustLevel = String(agent?.trust_level || agent?.level || "verified");
+    const name = String(agent?.name || ident?.name || agentId.split("/").pop() || agentId);
+
+    if (format === "oasf") {
+        return {
+            schema_version: "0.7.0",
+            agent_id: agentId,
+            did,
+            name,
+            skills: caps.map((c) => ({ name: c })),
+            locators: endpoint ? [{ type: protocol, url: endpoint }] : [],
+            extensions: {
+                creduent: {
+                    public_key: pubKey,
+                    trust_level: trustLevel,
+                    protocol,
+                    status_list: agent?.status_list ?? null,
+                },
+            },
+        };
+    }
+    const out: Record<string, any> = {
+        schema: "nanda:AgentFacts/v1",
+        agent_id: agentId,
+        did,
+        name,
+        trust_level: trustLevel,
+        endpoints: endpoint ? [{ protocol, url: endpoint }] : [],
+        capabilities: caps,
+        verification: {
+            public_key: pubKey,
+            status_list: agent?.status_list ?? null,
+        },
+    };
+    if (agent?.expires_at) out.valid_until = agent.expires_at;
+    return out;
+}
+

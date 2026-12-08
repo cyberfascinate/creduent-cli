@@ -29,6 +29,7 @@ import {
     fetchAgentEndorsements,
     verifyThirdPartyEndorsement,
     discoverAgentsByCapability,
+    projectAgentFacts,
     verifyEphemeralPointerOffline,
 } from "./federation.js";
 import { ClientOptions } from "./types.js";
@@ -1043,6 +1044,21 @@ async function main() {
             }
         } catch (err: any) {
             console.error(`Ephemeral command failed: ${err?.message || err}`);
+            process.exit(1);
+        }
+    } else if (command === "export") {
+        const filePath = args[1];
+        const fmt = (flags["format"] || "nanda").toLowerCase();
+        if (!filePath || (fmt !== "nanda" && fmt !== "oasf")) {
+            console.error("Usage: creduent export <manifest-or-attestation.json> --format <nanda|oasf>");
+            process.exit(1);
+        }
+        try {
+            const raw = await fs.readFile(resolve(filePath), "utf-8");
+            const doc = JSON.parse(raw);
+            console.log(JSON.stringify(projectAgentFacts(doc, fmt as "nanda" | "oasf"), null, 2));
+        } catch (err: any) {
+            console.error(`Export command failed: ${err?.message || err}`);
             process.exit(1);
         }
     } else {
