@@ -28,6 +28,7 @@ import {
     fetchRegistryMetadata,
     fetchAgentEndorsements,
     verifyThirdPartyEndorsement,
+    discoverAgentsByCapability,
 } from "./federation.js";
 import { ClientOptions } from "./types.js";
 
@@ -730,13 +731,32 @@ async function main() {
 
     // ── discover ─────────────────────────────────────────────────────────────
     else if (command === "discover") {
+        const capQuery = flags["capability"];
+        if (capQuery) {
+            try {
+                const res = await discoverAgentsByCapability({
+                    capability: capQuery,
+                    baseUrl: flags["base-url"] || undefined,
+                    protocol: flags["protocol"] || undefined,
+                    trustLevel: flags["trust-level"] || undefined,
+                    limit: flags["limit"] ? Number(flags["limit"]) : undefined,
+                    federated: Boolean(flags["federated"]),
+                });
+                console.log(JSON.stringify(res, null, 2));
+                return;
+            } catch (err: any) {
+                console.error(`Capability discovery failed: ${err?.message || err}`);
+                process.exit(1);
+            }
+        }
+
         const targetUri = args[1];
         const asAgent = flags["as"];
         const keyPath = flags["key"] || "./private_key.pem";
 
         if (!targetUri) {
             console.error(
-                "\x1b[1m\x1b[31mError: Please provide a target agent URI to discover.\x1b[0m\n\x1b[90m   Usage: creduent discover <target-uri> [--as <my-agent-uri>] [--key <path>]\x1b[0m"
+                "\x1b[1m\x1b[31mError: Please provide a target agent URI or --capability <cap> to discover.\x1b[0m\n\x1b[90m   Usage: creduent discover <target-uri> [--as <my-agent-uri>] [--key <path>]\n          creduent discover --capability <cap> [--protocol <p>] [--trust-level <lvl>] [--federated]\x1b[0m"
             );
             process.exit(1);
         }

@@ -145,3 +145,37 @@ export async function verifyThirdPartyEndorsement(
     };
 }
 
+export interface CapabilityQueryOptions {
+    capability: string;
+    baseUrl?: string;
+    protocol?: string;
+    trustLevel?: string;
+    limit?: number;
+    federated?: boolean;
+}
+
+export async function discoverAgentsByCapability(opts: CapabilityQueryOptions): Promise<any> {
+    const cap = (opts.capability || "").trim();
+    if (!cap) {
+        throw new Error("capability must be a non-empty string");
+    }
+    const safeBase = assertSafeHttpsUrl(opts.baseUrl || DEFAULT_BASE_URL);
+    const limit = Math.max(1, Math.min(Math.trunc(opts.limit ?? 50), 100));
+    const params = new URLSearchParams({
+        capability: cap,
+        disclosure: "minimal",
+        limit: String(limit),
+    });
+    if (opts.protocol) params.set("protocol", opts.protocol.trim());
+    if (opts.trustLevel) params.set("trust_level", opts.trustLevel.trim());
+    if (opts.federated) params.set("federated", "true");
+
+    const res = await fetch(`${safeBase}/agents?${params.toString()}`, {
+        headers: { Accept: "application/json" },
+    });
+    if (!res.ok) {
+        throw new Error(`Capability discovery failed: HTTP ${res.status}`);
+    }
+    return res.json();
+}
+

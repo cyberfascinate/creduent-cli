@@ -1,7 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { canonicalize } from "@idevsec/creduent";
-import { assertSafeHttpsUrl, verifyThirdPartyEndorsement } from "../src/federation.js";
+import {
+    assertSafeHttpsUrl,
+    discoverAgentsByCapability,
+    verifyThirdPartyEndorsement,
+} from "../src/federation.js";
 
 test("assertSafeHttpsUrl blocks non-https and SSRF hosts", () => {
     assert.equal(assertSafeHttpsUrl("https://creduent.idevsec.com/"), "https://creduent.idevsec.com");
@@ -49,5 +53,35 @@ test("verifyThirdPartyEndorsement verifies valid endorsement and rejects tampere
     const tampered = { ...endorsement, claims: { owasp_aisvs: "bypassed" } };
     const badSig = await verifyThirdPartyEndorsement(tampered);
     assert.equal(badSig.valid, false);
+});
+
+test("discoverAgentsByCapability enforces SSRF and minimal disclosure query params", async () => {
+    await assert.rejects(() =>
+        discoverAgentsByCapability({ capability: "invoice.read", baseUrl: "http://127.0.0.1:8000" })
+    );
+
+    const originalFetch = globalThis.fetch;
+    let capturedUrl = "";
+    globalThis.fetch = async (url) => {
+        capturedUrl = String(url);
+        return new Response(
+            JSON.stringify({ agents: [], count: 0, disclosure: "minimal", federated_nodes: [] }),
+            { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+    };
+    try {
+        const res = await discoverAgentsByCapability({
+            capability: "invoice.read",
+            protocol: "mcp",
+            federated: true,
+        });
+        assert.equal(res.disclosure, "minimal");
+        assert.ok(capturedUrl.includes("capability=invoice.read"));
+        assert.ok(capturedUrl.includes("disclosure=minimal"));
+        assert.ok(capturedUrl.includes("protocol=mcp"));
+        assert.ok(capturedUrl.includes("federated=true"));
+    } finally {
+        globalThis.fetch = originalFetch;
+    }
 });
 
