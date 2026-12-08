@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [2.8.0] - 2026-12-08
+
+### Added
+- **Least-Disclosure Capability Discovery (`CREDUENT-012`)**: Added `--capability`, `--protocol`, `--trust-level`, `--limit`, and `--federated` flags to `creduent discover` (`discoverAgentsByCapability` in `src/federation.ts`).
+- **Ephemeral Subagent Verification (`CREDUENT-013`)**: Added `creduent ephemeral verify <pointer.json> [--parent-pubkey <ed25519:...>] [--capability <cap>]` (`verifyEphemeralPointerOffline` in `src/federation.ts`).
+- **Interoperable Agent Metadata Exporter**: Added `creduent export <file> --format <nanda|oasf>` (`projectAgentFacts` in `src/federation.ts`).
+
 ## [2.7.0] - 2026-12-08
 
 ### Added

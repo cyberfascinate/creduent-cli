@@ -24,6 +24,7 @@ The Creduent CLI allows developers, operators, and agent hosts to initialize age
 - **Full Registry Integration**: Seamlessly register new agents, resolve identity records, and perform cryptographic signature validation.
 - **Custom Registry Selection**: Target private or custom local registry instances using the `--base-url` parameter.
 - **Federation & Third-Party Endorsements (`CREDUENT-005`)**: Inspect Root-attested Node registries (`creduent federation nodes`, `creduent federation metadata <url>`) and verify or list third-party endorsements (`creduent endorse verify <file>`, `creduent endorse list <uri>`).
+- **Least-Disclosure Discovery, Ephemeral Pointers & Interop Export (`CREDUENT-012`/`013`)**: Query capabilities (`creduent discover --capability <cap>`), verify ephemeral subagent pointers (`creduent ephemeral verify <file>`), and export NANDA `AgentFacts` / OASF metadata (`creduent export <file> --format <nanda|oasf>`).
 - **No Complex Configuration**: Simply install and run, no local database setup required.
 
 ---

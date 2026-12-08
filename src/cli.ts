@@ -72,13 +72,15 @@ GitHub: https://github.com/idevsec/creduent-cli\x1b[0m
   \x1b[1mwebhook register\x1b[0m \x1b[35m[opts]\x1b[0m     \x1b[90mRegister a webhook URL to receive protocol updates\x1b[0m
   \x1b[1mwebhook query\x1b[0m \x1b[35m[opts]\x1b[0m        \x1b[90mQuery registered webhook URL for an agent\x1b[0m
   \x1b[1mwebhook verify\x1b[0m \x1b[35m[opts]\x1b[0m       \x1b[90mVerify the HMAC-SHA256 signature of a received webhook payload\x1b[0m
-  \x1b[1mdiscover\x1b[0m \x1b[33m<uri>\x1b[0m \x1b[35m[opts]\x1b[0m        \x1b[90mDiscover an agent's capabilities (supports authentication)\x1b[0m
+  \x1b[1mdiscover\x1b[0m \x1b[33m<uri|--capability>\x1b[0m   \x1b[90mDiscover agent capabilities or query CREDUENT-012 registries\x1b[0m
   \x1b[1mdid resolve\x1b[0m \x1b[33m<agent-id|did>\x1b[0m   \x1b[90mResolve agent URI/DID to W3C DID Document & aliases\x1b[0m
   \x1b[1maudit\x1b[0m \x1b[33m<domain|uri>\x1b[0m \x1b[35m[--json]\x1b[0m \x1b[90mRun end-to-end cryptographic and DNSSEC diagnostics\x1b[0m
   \x1b[1mfederation nodes\x1b[0m          \x1b[90mList Root-attested federated Node registries\x1b[0m
   \x1b[1mfederation metadata\x1b[0m \x1b[33m<url>\x1b[0m \x1b[90mFetch /.well-known/creduent-registry.json metadata\x1b[0m
   \x1b[1mendorse verify\x1b[0m \x1b[33m<file>\x1b[0m     \x1b[90mVerify a third-party endorsement JSON locally\x1b[0m
   \x1b[1mendorse list\x1b[0m \x1b[33m<uri>\x1b[0m        \x1b[90mList active third-party endorsements for an agent\x1b[0m
+  \x1b[1mephemeral verify\x1b[0m \x1b[33m<file>\x1b[0m   \x1b[90mVerify a CREDUENT-013 ephemeral subagent pointer\x1b[0m
+  \x1b[1mexport\x1b[0m \x1b[33m<file>\x1b[0m \x1b[35m[--format]\x1b[0m   \x1b[90mExport manifest/attestation to NANDA AgentFacts or OASF\x1b[0m
   \x1b[1mrevoke\x1b[0m \x1b[35m[options]\x1b[0m            \x1b[90mPermanently revoke an agent's attestation (irreversible)\x1b[0m
 
 \x1b[1m\x1b[35mGLOBAL OPTIONS:\x1b[0m
