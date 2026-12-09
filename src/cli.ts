@@ -32,6 +32,13 @@ import {
     projectAgentFacts,
     verifyEphemeralPointerOffline,
 } from "./federation.js";
+import {
+    installProtocolHandler,
+    uninstallProtocolHandler,
+    getProtocolStatus,
+    openResolverInBrowser,
+    normalizeCreduentUri,
+} from "./protocol.js";
 import { ClientOptions } from "./types.js";
 
 // Read version dynamically — works in both ESM and CJS builds
@@ -81,6 +88,8 @@ GitHub: https://github.com/idevsec/creduent-cli\x1b[0m
   \x1b[1mendorse list\x1b[0m \x1b[33m<uri>\x1b[0m        \x1b[90mList active third-party endorsements for an agent\x1b[0m
   \x1b[1mephemeral verify\x1b[0m \x1b[33m<file>\x1b[0m   \x1b[90mVerify a CREDUENT-013 ephemeral subagent pointer\x1b[0m
   \x1b[1mexport\x1b[0m \x1b[33m<file>\x1b[0m \x1b[35m[--format]\x1b[0m   \x1b[90mExport manifest/attestation to NANDA AgentFacts or OASF\x1b[0m
+  \x1b[1mprotocol\x1b[0m \x1b[33m<install|uninstall|status>\x1b[0m \x1b[90mRegister or inspect OS creduent:// URL handler\x1b[0m
+  \x1b[1mopen\x1b[0m \x1b[33m<agent-uri>\x1b[0m \x1b[35m[--cli]\x1b[0m   \x1b[90mOpen a creduent:// URI in the browser resolver (or --cli)\x1b[0m
   \x1b[1mrevoke\x1b[0m \x1b[35m[options]\x1b[0m            \x1b[90mPermanently revoke an agent's attestation (irreversible)\x1b[0m
 
 \x1b[1m\x1b[35mGLOBAL OPTIONS:\x1b[0m
@@ -1046,6 +1055,71 @@ async function main() {
             }
         } catch (err: any) {
             console.error(`Ephemeral command failed: ${err?.message || err}`);
+            process.exit(1);
+        }
+    } else if (command === "protocol") {
+        const sub = args[1];
+        const usePs = flags["powershell"] === "true";
+        const asJson = flags["json"] === "true";
+        try {
+            if (sub === "install") {
+                const res = installProtocolHandler({ powershell: usePs });
+                if (asJson) {
+                    console.log(JSON.stringify(res, null, 2));
+                } else {
+                    console.log(`\x1b[1m\x1b[32m✓ Creduent protocol handler installed (${res.platform})\x1b[0m`);
+                    for (const d of res.details) console.log(`  - ${d}`);
+                }
+            } else if (sub === "uninstall") {
+                const res = uninstallProtocolHandler({ powershell: usePs });
+                if (asJson) {
+                    console.log(JSON.stringify(res, null, 2));
+                } else {
+                    console.log(`\x1b[1m\x1b[32m✓ Creduent protocol handler removed (${res.platform})\x1b[0m`);
+                    for (const item of res.removed) console.log(`  - Removed ${item}`);
+                }
+            } else if (sub === "status") {
+                const status = getProtocolStatus();
+                if (asJson) {
+                    console.log(JSON.stringify(status, null, 2));
+                } else {
+                    console.log(`Platform          : ${status.platform}`);
+                    console.log(`OS Handler        : ${status.osHandlerInstalled ? "installed" : "not installed"}`);
+                    if (status.osHandlerCommand) console.log(`Handler Command   : ${status.osHandlerCommand}`);
+                    if (status.platform === "win32") {
+                        console.log(`PowerShell Hook   : ${status.powershellHookInstalled ? "installed" : "not installed"}`);
+                        if (status.powershellProfilePath) console.log(`PowerShell Profile: ${status.powershellProfilePath}`);
+                    }
+                }
+            } else {
+                console.error("Usage: creduent protocol <install|uninstall|status> [--powershell] [--json]");
+                process.exit(1);
+            }
+        } catch (err: any) {
+            console.error(`Protocol command failed: ${err?.message || err}`);
+            process.exit(1);
+        }
+    } else if (command === "open") {
+        const rawTarget = args[1];
+        if (!rawTarget) {
+            console.error("Usage: creduent open <creduent://domain/agent> [--cli] [--json]");
+            process.exit(1);
+        }
+        try {
+            const canonical = normalizeCreduentUri(rawTarget);
+            if (flags["cli"] === "true") {
+                const record = await resolveAgent(canonical, clientOptions);
+                console.log(JSON.stringify(record, null, 2));
+            } else {
+                const openedUrl = openResolverInBrowser(canonical, flags["base-url"] || undefined);
+                if (flags["json"] === "true") {
+                    console.log(JSON.stringify({ uri: canonical, resolver_url: openedUrl }, null, 2));
+                } else {
+                    console.log(`Opened ${canonical} -> ${openedUrl}`);
+                }
+            }
+        } catch (err: any) {
+            console.error(`Open command failed: ${err?.message || err}`);
             process.exit(1);
         }
     } else if (command === "export") {

@@ -27,7 +27,7 @@
         "build:cjs": "tsc -p tsconfig.cjs.json",
         "build": "npm run build:esm && npm run build:cjs",
         "prepublishOnly": "npm run build",
-        "test": "tsc -p test/tsconfig.json && node --test dist-test/test/client.test.js dist-test/test/crypto.test.js dist-test/test/utils.test.js dist-test/test/domainconnect.test.js dist-test/test/audit.test.js dist-test/test/federation.test.js"
+        "test": "tsc -p test/tsconfig.json && node --test dist-test/test/client.test.js dist-test/test/crypto.test.js dist-test/test/utils.test.js dist-test/test/domainconnect.test.js dist-test/test/audit.test.js dist-test/test/federation.test.js dist-test/test/protocol.test.js"
     },
     "keywords": [
         "creduent",
