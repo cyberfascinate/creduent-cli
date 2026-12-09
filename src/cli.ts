@@ -28,7 +28,17 @@ import {
     fetchRegistryMetadata,
     fetchAgentEndorsements,
     verifyThirdPartyEndorsement,
+    discoverAgentsByCapability,
+    projectAgentFacts,
+    verifyEphemeralPointerOffline,
 } from "./federation.js";
+import {
+    installProtocolHandler,
+    uninstallProtocolHandler,
+    getProtocolStatus,
+    openResolverInBrowser,
+    normalizeCreduentUri,
+} from "./protocol.js";
 import { ClientOptions } from "./types.js";
 
 // Read version dynamically — works in both ESM and CJS builds
@@ -69,13 +79,17 @@ GitHub: https://github.com/idevsec/creduent-cli\x1b[0m
   \x1b[1mwebhook register\x1b[0m \x1b[35m[opts]\x1b[0m     \x1b[90mRegister a webhook URL to receive protocol updates\x1b[0m
   \x1b[1mwebhook query\x1b[0m \x1b[35m[opts]\x1b[0m        \x1b[90mQuery registered webhook URL for an agent\x1b[0m
   \x1b[1mwebhook verify\x1b[0m \x1b[35m[opts]\x1b[0m       \x1b[90mVerify the HMAC-SHA256 signature of a received webhook payload\x1b[0m
-  \x1b[1mdiscover\x1b[0m \x1b[33m<uri>\x1b[0m \x1b[35m[opts]\x1b[0m        \x1b[90mDiscover an agent's capabilities (supports authentication)\x1b[0m
+  \x1b[1mdiscover\x1b[0m \x1b[33m<uri|--capability>\x1b[0m   \x1b[90mDiscover agent capabilities or query CREDUENT-012 registries\x1b[0m
   \x1b[1mdid resolve\x1b[0m \x1b[33m<agent-id|did>\x1b[0m   \x1b[90mResolve agent URI/DID to W3C DID Document & aliases\x1b[0m
   \x1b[1maudit\x1b[0m \x1b[33m<domain|uri>\x1b[0m \x1b[35m[--json]\x1b[0m \x1b[90mRun end-to-end cryptographic and DNSSEC diagnostics\x1b[0m
   \x1b[1mfederation nodes\x1b[0m          \x1b[90mList Root-attested federated Node registries\x1b[0m
   \x1b[1mfederation metadata\x1b[0m \x1b[33m<url>\x1b[0m \x1b[90mFetch /.well-known/creduent-registry.json metadata\x1b[0m
   \x1b[1mendorse verify\x1b[0m \x1b[33m<file>\x1b[0m     \x1b[90mVerify a third-party endorsement JSON locally\x1b[0m
   \x1b[1mendorse list\x1b[0m \x1b[33m<uri>\x1b[0m        \x1b[90mList active third-party endorsements for an agent\x1b[0m
+  \x1b[1mephemeral verify\x1b[0m \x1b[33m<file>\x1b[0m   \x1b[90mVerify a CREDUENT-013 ephemeral subagent pointer\x1b[0m
+  \x1b[1mexport\x1b[0m \x1b[33m<file>\x1b[0m \x1b[35m[--format]\x1b[0m   \x1b[90mExport manifest/attestation to NANDA AgentFacts or OASF\x1b[0m
+  \x1b[1mprotocol\x1b[0m \x1b[33m<install|uninstall|status>\x1b[0m \x1b[90mRegister or inspect OS creduent:// URL handler\x1b[0m
+  \x1b[1mopen\x1b[0m \x1b[33m<agent-uri>\x1b[0m \x1b[35m[--cli]\x1b[0m   \x1b[90mOpen a creduent:// URI in the browser resolver (or --cli)\x1b[0m
   \x1b[1mrevoke\x1b[0m \x1b[35m[options]\x1b[0m            \x1b[90mPermanently revoke an agent's attestation (irreversible)\x1b[0m
 
 \x1b[1m\x1b[35mGLOBAL OPTIONS:\x1b[0m
@@ -730,13 +744,32 @@ async function main() {
 
     // ── discover ─────────────────────────────────────────────────────────────
     else if (command === "discover") {
+        const capQuery = flags["capability"];
+        if (capQuery) {
+            try {
+                const res = await discoverAgentsByCapability({
+                    capability: capQuery,
+                    baseUrl: flags["base-url"] || undefined,
+                    protocol: flags["protocol"] || undefined,
+                    trustLevel: flags["trust-level"] || undefined,
+                    limit: flags["limit"] ? Number(flags["limit"]) : undefined,
+                    federated: Boolean(flags["federated"]),
+                });
+                console.log(JSON.stringify(res, null, 2));
+                return;
+            } catch (err: any) {
+                console.error(`Capability discovery failed: ${err?.message || err}`);
+                process.exit(1);
+            }
+        }
+
         const targetUri = args[1];
         const asAgent = flags["as"];
         const keyPath = flags["key"] || "./private_key.pem";
 
         if (!targetUri) {
             console.error(
-                "\x1b[1m\x1b[31mError: Please provide a target agent URI to discover.\x1b[0m\n\x1b[90m   Usage: creduent discover <target-uri> [--as <my-agent-uri>] [--key <path>]\x1b[0m"
+                "\x1b[1m\x1b[31mError: Please provide a target agent URI or --capability <cap> to discover.\x1b[0m\n\x1b[90m   Usage: creduent discover <target-uri> [--as <my-agent-uri>] [--key <path>]\n          creduent discover --capability <cap> [--protocol <p>] [--trust-level <lvl>] [--federated]\x1b[0m"
             );
             process.exit(1);
         }
@@ -974,6 +1007,134 @@ async function main() {
             }
         } catch (err: any) {
             console.error(`Endorse command failed: ${err?.message || err}`);
+            process.exit(1);
+        }
+    } else if (command === "ephemeral") {
+        const sub = args[1];
+        try {
+            if (sub === "verify") {
+                const filePath = args[2];
+                if (!filePath) {
+                    console.error(
+                        "Usage: creduent ephemeral verify <pointer.json> [--parent-pubkey <ed25519:...>] [--capability <cap>]"
+                    );
+                    process.exit(1);
+                }
+                const raw = await fs.readFile(resolve(filePath), "utf-8");
+                const pointer = JSON.parse(raw);
+                let parentPub = flags["parent-pubkey"];
+                let parentCaps: string[] | undefined;
+                if (!parentPub) {
+                    const parentId = String(pointer?.parent_agent_id ?? "");
+                    if (!parentId) {
+                        console.error("Pointer missing parent_agent_id; pass --parent-pubkey.");
+                        process.exit(1);
+                    }
+                    const { verify } = await import("@idevsec/creduent");
+                    const parentRes: any = await verify(parentId);
+                    if (!parentRes?.valid || !parentRes?.document) {
+                        console.error(`Parent resolution failed: ${parentRes?.reason || "invalid"}`);
+                        process.exit(1);
+                    }
+                    parentPub =
+                        parentRes.document.public_key ||
+                        parentRes.document.identity?.keys?.[0]?.public_key;
+                    parentCaps =
+                        parentRes.document.capabilities ||
+                        parentRes.document.policy?.capabilities;
+                }
+                const res = await verifyEphemeralPointerOffline(pointer, parentPub, {
+                    parentCapabilities: parentCaps,
+                    requiredCapability: flags["capability"] || undefined,
+                });
+                console.log(JSON.stringify(res, null, 2));
+                if (!res.valid) process.exit(1);
+            } else {
+                console.error("Usage: creduent ephemeral verify <pointer.json> --parent-pubkey <ed25519:...>");
+                process.exit(1);
+            }
+        } catch (err: any) {
+            console.error(`Ephemeral command failed: ${err?.message || err}`);
+            process.exit(1);
+        }
+    } else if (command === "protocol") {
+        const sub = args[1];
+        const usePs = flags["powershell"] === "true";
+        const asJson = flags["json"] === "true";
+        try {
+            if (sub === "install") {
+                const res = installProtocolHandler({ powershell: usePs });
+                if (asJson) {
+                    console.log(JSON.stringify(res, null, 2));
+                } else {
+                    console.log(`\x1b[1m\x1b[32m✓ Creduent protocol handler installed (${res.platform})\x1b[0m`);
+                    for (const d of res.details) console.log(`  - ${d}`);
+                }
+            } else if (sub === "uninstall") {
+                const res = uninstallProtocolHandler({ powershell: usePs });
+                if (asJson) {
+                    console.log(JSON.stringify(res, null, 2));
+                } else {
+                    console.log(`\x1b[1m\x1b[32m✓ Creduent protocol handler removed (${res.platform})\x1b[0m`);
+                    for (const item of res.removed) console.log(`  - Removed ${item}`);
+                }
+            } else if (sub === "status") {
+                const status = getProtocolStatus();
+                if (asJson) {
+                    console.log(JSON.stringify(status, null, 2));
+                } else {
+                    console.log(`Platform          : ${status.platform}`);
+                    console.log(`OS Handler        : ${status.osHandlerInstalled ? "installed" : "not installed"}`);
+                    if (status.osHandlerCommand) console.log(`Handler Command   : ${status.osHandlerCommand}`);
+                    if (status.platform === "win32") {
+                        console.log(`PowerShell Hook   : ${status.powershellHookInstalled ? "installed" : "not installed"}`);
+                        if (status.powershellProfilePath) console.log(`PowerShell Profile: ${status.powershellProfilePath}`);
+                    }
+                }
+            } else {
+                console.error("Usage: creduent protocol <install|uninstall|status> [--powershell] [--json]");
+                process.exit(1);
+            }
+        } catch (err: any) {
+            console.error(`Protocol command failed: ${err?.message || err}`);
+            process.exit(1);
+        }
+    } else if (command === "open") {
+        const rawTarget = args[1];
+        if (!rawTarget) {
+            console.error("Usage: creduent open <creduent://domain/agent> [--cli] [--json]");
+            process.exit(1);
+        }
+        try {
+            const canonical = normalizeCreduentUri(rawTarget);
+            if (flags["cli"] === "true") {
+                const record = await resolveAgent(canonical, clientOptions);
+                console.log(JSON.stringify(record, null, 2));
+            } else {
+                const openedUrl = openResolverInBrowser(canonical, flags["base-url"] || undefined);
+                if (flags["json"] === "true") {
+                    console.log(JSON.stringify({ uri: canonical, resolver_url: openedUrl }, null, 2));
+                } else {
+                    console.log(`Opened ${canonical} -> ${openedUrl}`);
+                }
+            }
+        } catch (err: any) {
+            console.error(`Open command failed: ${err?.message || err}`);
+            process.exit(1);
+        }
+    } else if (command === "export") {
+        const filePath = args[1];
+        const fmt = (flags["format"] || "nanda").toLowerCase();
+        if (!filePath || (fmt !== "nanda" && fmt !== "oasf")) {
+            console.error("Usage: creduent export <manifest-or-attestation.json> --format <nanda|oasf>");
+            process.exit(1);
+        }
+        try {
+            const raw = await fs.readFile(resolve(filePath), "utf-8");
+            const doc = JSON.parse(raw);
+            console.log(JSON.stringify(projectAgentFacts(doc, fmt as "nanda" | "oasf"), null, 2));
+        } catch (err: any) {
+            console.error(`Export command failed: ${err?.message || err}`);
             process.exit(1);
         }
     } else {

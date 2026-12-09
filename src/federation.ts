@@ -145,3 +145,148 @@ export async function verifyThirdPartyEndorsement(
     };
 }
 
+export interface CapabilityQueryOptions {
+    capability: string;
+    baseUrl?: string;
+    protocol?: string;
+    trustLevel?: string;
+    limit?: number;
+    federated?: boolean;
+}
+
+export async function discoverAgentsByCapability(opts: CapabilityQueryOptions): Promise<any> {
+    const cap = (opts.capability || "").trim();
+    if (!cap) {
+        throw new Error("capability must be a non-empty string");
+    }
+    const safeBase = assertSafeHttpsUrl(opts.baseUrl || DEFAULT_BASE_URL);
+    const limit = Math.max(1, Math.min(Math.trunc(opts.limit ?? 50), 100));
+    const params = new URLSearchParams({
+        capability: cap,
+        disclosure: "minimal",
+        limit: String(limit),
+    });
+    if (opts.protocol) params.set("protocol", opts.protocol.trim());
+    if (opts.trustLevel) params.set("trust_level", opts.trustLevel.trim());
+    if (opts.federated) params.set("federated", "true");
+
+    const res = await fetch(`${safeBase}/agents?${params.toString()}`, {
+        headers: { Accept: "application/json" },
+    });
+    if (!res.ok) {
+        throw new Error(`Capability discovery failed: HTTP ${res.status}`);
+    }
+    return res.json();
+}
+
+export async function verifyEphemeralPointerOffline(
+    pointer: Record<string, any>,
+    parentPublicKey: string,
+    opts: {
+        parentCapabilities?: string[];
+        requiredCapability?: string;
+        maxTtlSeconds?: number;
+    } = {}
+): Promise<{ valid: boolean; subagent_id: string; reason: string }> {
+    const parentId = String(pointer?.parent_agent_id ?? "");
+    const subId = String(pointer?.subagent_id ?? "");
+    const subPub = String(pointer?.subagent_public_key ?? "");
+    const caps: string[] = Array.isArray(pointer?.capabilities) ? pointer.capabilities : [];
+    const fail = (reason: string) => ({ valid: false, subagent_id: subId, reason });
+
+    if (pointer?.type !== "EphemeralSubagentPointer") return fail("Invalid pointer type");
+    if (!parentId || !subId.startsWith(`${parentId.split("#")[0]}#ephemeral:`)) {
+        return fail("subagent_id must be anchored to parent_agent_id#ephemeral:");
+    }
+    if (!subPub.startsWith("ed25519:")) return fail("Invalid subagent_public_key");
+
+    const issuedMs = Date.parse(String(pointer?.issued_at ?? ""));
+    const expiresMs = Date.parse(String(pointer?.expires_at ?? ""));
+    if (!Number.isFinite(issuedMs) || !Number.isFinite(expiresMs)) {
+        return fail("Invalid issued_at or expires_at timestamp");
+    }
+    if (expiresMs <= Date.now()) return fail("Ephemeral pointer expired");
+
+    const maxTtl = opts.maxTtlSeconds ?? 3600;
+    const ttlSec = (expiresMs - issuedMs) / 1000;
+    if (ttlSec <= 0 || ttlSec > maxTtl) return fail(`Ephemeral pointer TTL exceeds ${maxTtl}s`);
+
+    if (opts.parentCapabilities) {
+        const allowed = new Set(opts.parentCapabilities);
+        if (!allowed.has("*") && caps.some((c) => !allowed.has(c))) {
+            return fail("Privilege escalation: capabilities exceed parent capabilities");
+        }
+    }
+    if (opts.requiredCapability && !caps.includes(opts.requiredCapability) && !caps.includes("*")) {
+        return fail(`Required capability '${opts.requiredCapability}' missing`);
+    }
+
+    const sigB64 = String(pointer?.signature ?? "");
+    if (!sigB64) return fail("Missing signature");
+    const unsigned: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(pointer)) {
+        if (k !== "signature") unsigned[k] = v;
+    }
+    const ok = await verifySignature(parentPublicKey, sigB64, canonicalize(unsigned));
+    return ok ? { valid: true, subagent_id: subId, reason: "ok" } : fail("Invalid signature");
+}
+
+export function projectAgentFacts(
+    agent: Record<string, any>,
+    format: "nanda" | "oasf" = "nanda"
+): Record<string, any> {
+    const ident = typeof agent?.identity === "object" && agent.identity ? agent.identity : {};
+    const policy = typeof agent?.policy === "object" && agent.policy ? agent.policy : {};
+    const agentId = String(agent?.agent_id || ident.agent_id || "").trim();
+    if (!agentId) {
+        throw new Error("agent_id is required to export AgentFacts");
+    }
+    const clean = agentId.replace(/^[a-z]+:\/\//i, "").split("#")[0];
+    const parts = clean.split("/");
+    const did = parts.length >= 2 ? `did:creduent:${parts[0]}:${parts.slice(1).join(":")}` : agentId;
+    const pubKey = agent?.public_key || ident?.keys?.[0]?.public_key || "";
+    const endpoint = agent?.endpoint || ident?.endpoint || "";
+    const caps: string[] = Array.isArray(agent?.capabilities)
+        ? agent.capabilities
+        : Array.isArray(policy?.capabilities)
+        ? policy.capabilities
+        : [];
+    const protocol = agent?.protocol || ident?.protocol || "https";
+    const trustLevel = String(agent?.trust_level || agent?.level || "verified");
+    const name = String(agent?.name || ident?.name || agentId.split("/").pop() || agentId);
+
+    if (format === "oasf") {
+        return {
+            schema_version: "0.7.0",
+            agent_id: agentId,
+            did,
+            name,
+            skills: caps.map((c) => ({ name: c })),
+            locators: endpoint ? [{ type: protocol, url: endpoint }] : [],
+            extensions: {
+                creduent: {
+                    public_key: pubKey,
+                    trust_level: trustLevel,
+                    protocol,
+                    status_list: agent?.status_list ?? null,
+                },
+            },
+        };
+    }
+    const out: Record<string, any> = {
+        schema: "nanda:AgentFacts/v1",
+        agent_id: agentId,
+        did,
+        name,
+        trust_level: trustLevel,
+        endpoints: endpoint ? [{ protocol, url: endpoint }] : [],
+        capabilities: caps,
+        verification: {
+            public_key: pubKey,
+            status_list: agent?.status_list ?? null,
+        },
+    };
+    if (agent?.expires_at) out.valid_until = agent.expires_at;
+    return out;
+}
+
