@@ -1059,7 +1059,7 @@ async function main() {
         }
     } else if (command === "protocol") {
         const sub = args[1];
-        const usePs = flags["powershell"] === "true";
+        const usePs = flags["no-powershell"] === "true" ? false : true;
         const asJson = flags["json"] === "true";
         try {
             if (sub === "install") {
@@ -1069,6 +1069,9 @@ async function main() {
                 } else {
                     console.log(`\x1b[1m\x1b[32m✓ Creduent protocol handler installed (${res.platform})\x1b[0m`);
                     for (const d of res.details) console.log(`  - ${d}`);
+                    if (res.powershellHookInstalled) {
+                        console.log(`  - Run ". $PROFILE" (or open a new terminal) to use bare creduent:// URIs in PowerShell.`);
+                    }
                 }
             } else if (sub === "uninstall") {
                 const res = uninstallProtocolHandler({ powershell: usePs });
@@ -1092,7 +1095,7 @@ async function main() {
                     }
                 }
             } else {
-                console.error("Usage: creduent protocol <install|uninstall|status> [--powershell] [--json]");
+                console.error("Usage: creduent protocol <install|uninstall|status> [--no-powershell] [--json]");
                 process.exit(1);
             }
         } catch (err: any) {

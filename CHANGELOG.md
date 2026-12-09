@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [2.8.1] - 2026-12-10
+
+### Changed
+- **Instant PowerShell `$PROFILE` Hook (`src/protocol.ts`)**: Resolved PowerShell 7 (`PowerShell`) and Windows PowerShell 5.1 (`WindowsPowerShell`) `$PROFILE` paths directly in Node.js without spawning `powershell.exe`, and enabled the `$PROFILE` `CommandNotFoundAction` hook by default on Windows (`--no-powershell` to opt out).
+- **`creduent-cli` Binary Alias & `postinstall` Hint (`package.json`)**: Added `creduent-cli` bin alias alongside `creduent` and a non-intrusive `postinstall` setup tip.
+
 ## [2.8.0] - 2026-12-08
 
 ### Added

@@ -155,19 +155,11 @@ MimeType=x-scheme-handler/creduent;x-scheme-handler/web+creduent;
 `;
 }
 
-function resolvePowerShellProfilePath(): string | null {
-    for (const shell of ["pwsh", "powershell"]) {
-        try {
-            const out = execFileSync(shell, ["-NoProfile", "-Command", "$PROFILE"], {
-                encoding: "utf8",
-                stdio: ["ignore", "pipe", "ignore"],
-            }).trim();
-            if (out) return out;
-        } catch {
-            // Try next PowerShell binary
-        }
-    }
-    return null;
+export function getWindowsPowerShellProfilePaths(userHome: string = homedir()): string[] {
+    return [
+        join(userHome, "Documents", "PowerShell", "Microsoft.PowerShell_profile.ps1"),
+        join(userHome, "Documents", "WindowsPowerShell", "Microsoft.PowerShell_profile.ps1"),
+    ];
 }
 
 /**
@@ -205,17 +197,16 @@ export function installProtocolHandler(options: ProtocolInstallOptions = {}): Pr
         });
         details.push(`Registered Windows URI handler at ${regKey}`);
 
-        if (options.powershell) {
-            const profilePath = resolvePowerShellProfilePath();
-            if (profilePath) {
+        const usePowerShell = options.powershell ?? true;
+        if (usePowerShell) {
+            const profilePaths = getWindowsPowerShellProfilePaths();
+            for (const profilePath of profilePaths) {
                 mkdirSync(dirname(profilePath), { recursive: true });
                 const current = existsSync(profilePath) ? readFileSync(profilePath, "utf8") : "";
                 writeFileSync(profilePath, applyPowerShellHookToContent(current, true), "utf8");
                 powershellHookInstalled = true;
-                powershellProfilePath = profilePath;
+                powershellProfilePath = powershellProfilePath ?? profilePath;
                 details.push(`Added PowerShell CommandNotFoundAction hook to ${profilePath}`);
-            } else {
-                details.push("PowerShell binary not found; skipped $PROFILE hook.");
             }
         }
     } else if (platform === "darwin") {
@@ -282,14 +273,16 @@ export function uninstallProtocolHandler(options: { powershell?: boolean } = {})
         } catch {
             // Not present
         }
-        if (options.powershell) {
-            const profilePath = resolvePowerShellProfilePath();
-            if (profilePath && existsSync(profilePath)) {
-                const current = readFileSync(profilePath, "utf8");
-                const next = applyPowerShellHookToContent(current, false);
-                if (next !== current) {
-                    writeFileSync(profilePath, next, "utf8");
-                    removed.push(`PowerShell hook in ${profilePath}`);
+        const removePowerShell = options.powershell ?? true;
+        if (removePowerShell) {
+            for (const profilePath of getWindowsPowerShellProfilePaths()) {
+                if (existsSync(profilePath)) {
+                    const current = readFileSync(profilePath, "utf8");
+                    const next = applyPowerShellHookToContent(current, false);
+                    if (next !== current) {
+                        writeFileSync(profilePath, next, "utf8");
+                        removed.push(`PowerShell hook in ${profilePath}`);
+                    }
                 }
             }
         }
@@ -329,18 +322,18 @@ export function getProtocolStatus(): ProtocolStatusResult {
         } catch {
             osHandlerInstalled = false;
         }
-        const profilePath = resolvePowerShellProfilePath() ?? undefined;
-        let powershellHookInstalled = false;
-        if (profilePath && existsSync(profilePath)) {
-            const content = readFileSync(profilePath, "utf8");
-            powershellHookInstalled = content.includes(POWERSHELL_HOOK_START);
-        }
+        const profilePaths = getWindowsPowerShellProfilePaths();
+        const activeProfiles = profilePaths.filter(
+            (p) => existsSync(p) && readFileSync(p, "utf8").includes(POWERSHELL_HOOK_START)
+        );
+        const powershellHookInstalled = activeProfiles.length > 0;
+        const powershellProfilePath = activeProfiles[0] ?? profilePaths[0];
         return {
             platform,
             osHandlerInstalled,
             osHandlerCommand,
             powershellHookInstalled,
-            powershellProfilePath: profilePath,
+            powershellProfilePath,
         };
     }
 
