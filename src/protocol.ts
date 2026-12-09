@@ -93,7 +93,7 @@ export function buildPowerShellHookBlock(): string {
         "  param($name, $eventArgs)",
         "  if ($name -like 'creduent://*' -or $name -like 'web+creduent://*') {",
         "    $target = $name",
-        "    $eventArgs.CommandScriptBlock = { Start-Process $target }.GetNewClosure()",
+        "    $eventArgs.CommandScriptBlock = { creduent open $target }.GetNewClosure()",
         "    $eventArgs.StopSearch = $true",
         "  }",
         "}",
@@ -156,10 +156,28 @@ MimeType=x-scheme-handler/creduent;x-scheme-handler/web+creduent;
 }
 
 export function getWindowsPowerShellProfilePaths(userHome: string = homedir()): string[] {
-    return [
-        join(userHome, "Documents", "PowerShell", "Microsoft.PowerShell_profile.ps1"),
-        join(userHome, "Documents", "WindowsPowerShell", "Microsoft.PowerShell_profile.ps1"),
-    ];
+    const docRoots: string[] = [];
+    const candidates = [
+        join(userHome, "Documents"),
+        process.env.OneDrive ? join(process.env.OneDrive, "Documents") : "",
+        process.env.OneDriveConsumer ? join(process.env.OneDriveConsumer, "Documents") : "",
+    ].filter(Boolean);
+
+    for (const dir of candidates) {
+        if (!docRoots.includes(dir) && existsSync(dir)) {
+            docRoots.push(dir);
+        }
+    }
+    if (docRoots.length === 0) {
+        docRoots.push(join(userHome, "Documents"));
+    }
+
+    const profiles: string[] = [];
+    for (const docs of docRoots) {
+        profiles.push(join(docs, "PowerShell", "Microsoft.PowerShell_profile.ps1"));
+        profiles.push(join(docs, "WindowsPowerShell", "Microsoft.PowerShell_profile.ps1"));
+    }
+    return profiles;
 }
 
 /**
@@ -201,12 +219,16 @@ export function installProtocolHandler(options: ProtocolInstallOptions = {}): Pr
         if (usePowerShell) {
             const profilePaths = getWindowsPowerShellProfilePaths();
             for (const profilePath of profilePaths) {
-                mkdirSync(dirname(profilePath), { recursive: true });
-                const current = existsSync(profilePath) ? readFileSync(profilePath, "utf8") : "";
-                writeFileSync(profilePath, applyPowerShellHookToContent(current, true), "utf8");
-                powershellHookInstalled = true;
-                powershellProfilePath = powershellProfilePath ?? profilePath;
-                details.push(`Added PowerShell CommandNotFoundAction hook to ${profilePath}`);
+                try {
+                    mkdirSync(dirname(profilePath), { recursive: true });
+                    const current = existsSync(profilePath) ? readFileSync(profilePath, "utf8") : "";
+                    writeFileSync(profilePath, applyPowerShellHookToContent(current, true), "utf8");
+                    powershellHookInstalled = true;
+                    powershellProfilePath = powershellProfilePath ?? profilePath;
+                    details.push(`Added PowerShell CommandNotFoundAction hook to ${profilePath}`);
+                } catch (err: any) {
+                    details.push(`Skipped PowerShell profile (${profilePath}): ${err?.code || err?.message || "access denied"}`);
+                }
             }
         }
     } else if (platform === "darwin") {
