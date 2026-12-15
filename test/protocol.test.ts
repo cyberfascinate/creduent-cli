@@ -28,12 +28,19 @@ describe("CREDUENT protocol handler helpers", () => {
         assert.throws(() => normalizeCreduentUri("creduent:///missing-host"));
     });
 
-    it("builds encoded resolver URLs", () => {
+    it("builds encoded resolver URLs and rejects unsafe base URLs", () => {
         const url = buildResolverUrl("web+creduent://idevsec/steward");
         assert.equal(
             url,
             "https://creduent.idevsec.com/resolver?uri=creduent%3A%2F%2Fidevsec%2Fsteward"
         );
+        assert.equal(
+            buildResolverUrl("creduent://idevsec/steward", "http://localhost:3000/"),
+            "http://localhost:3000/resolver?uri=creduent%3A%2F%2Fidevsec%2Fsteward"
+        );
+        assert.throws(() => buildResolverUrl("creduent://idevsec/steward", "https://evil.com/&calc.exe"));
+        assert.throws(() => buildResolverUrl("creduent://idevsec/steward", "javascript:alert(1)"));
+        assert.throws(() => buildResolverUrl("creduent://idevsec/steward", "http://evil.com"));
     });
 
     it("builds Windows, macOS, and Linux handler templates", () => {
