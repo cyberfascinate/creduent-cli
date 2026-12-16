@@ -23,6 +23,7 @@ import { resolveAgent, verifyAgent, registerAgent, revokeAgent, CreduentError, A
 import { generateKeys, signDocument, signPayload } from "./crypto.js";
 import { runDomainConnectLoopback, provisionCloudflareDirect } from "./domainconnect.js";
 import { auditDomain } from "./audit.js";
+import { evaluatePolicyCli, exportCimdCli, signHttpRequestCli } from "./milestone52.js";
 import {
     fetchFederationNodes,
     fetchRegistryMetadata,
@@ -1138,6 +1139,69 @@ async function main() {
             console.log(JSON.stringify(projectAgentFacts(doc, fmt as "nanda" | "oasf"), null, 2));
         } catch (err: any) {
             console.error(`Export command failed: ${err?.message || err}`);
+            process.exit(1);
+        }
+    } else if (command === "http-sign") {
+        const method = args[1];
+        const url = args[2];
+        const keyPath = flags["key"];
+        const keyid = flags["keyid"];
+        if (!method || !url || !keyPath || !keyid) {
+            console.error("Usage: creduent http-sign <METHOD> <URL> --key <private-key.pem> --keyid <creduent://...> [--body <json>]");
+            process.exit(1);
+        }
+        try {
+            const pem = await fs.readFile(resolve(keyPath), "utf-8");
+            const signed = signHttpRequestCli({
+                method,
+                url,
+                privateKeyPem: pem,
+                keyid,
+                body: flags["body"] || undefined,
+            });
+            console.log(JSON.stringify(signed, null, 2));
+        } catch (err: any) {
+            console.error(`http-sign failed: ${err?.message || err}`);
+            process.exit(1);
+        }
+    } else if (command === "cimd") {
+        const creduentUri = args[1];
+        const clientId = flags["client-id"];
+        const clientName = flags["name"] || "Creduent Agent";
+        const pubkey = flags["pubkey"];
+        if (!creduentUri || !clientId || !pubkey) {
+            console.error("Usage: creduent cimd <creduent://...> --client-id <https://...> --pubkey <ed25519:...> [--name <name>] [--scope <s1,s2>]");
+            process.exit(1);
+        }
+        try {
+            const scopes = flags["scope"] ? flags["scope"].split(",").map((s) => s.trim()).filter(Boolean) : [];
+            console.log(JSON.stringify(exportCimdCli({ creduentUri, clientId, clientName, publicKey: pubkey, scopes }), null, 2));
+        } catch (err: any) {
+            console.error(`cimd failed: ${err?.message || err}`);
+            process.exit(1);
+        }
+    } else if (command === "policy-eval") {
+        const policyPath = args[1];
+        const agentId = flags["agent"];
+        const action = flags["action"];
+        if (!policyPath || !agentId || !action) {
+            console.error("Usage: creduent policy-eval <policy.json> --agent <creduent://...> --action <action> [--http-sig] [--delegated] [--caps <a,b>]");
+            process.exit(1);
+        }
+        try {
+            const policy = JSON.parse(await fs.readFile(resolve(policyPath), "utf-8"));
+            const caps = flags["caps"] ? flags["caps"].split(",").map((s) => s.trim()).filter(Boolean) : [];
+            const decision = evaluatePolicyCli(policy, {
+                agentId,
+                action,
+                httpSignatureValid: flags["http-sig"] === "true",
+                delegationValid: flags["delegated"] === "true",
+                effectiveCapabilities: caps,
+            });
+            console.log(JSON.stringify(decision, null, 2));
+            if (decision.decision !== "allow") process.exit(2);
+        } catch (err: any) {
+            console.error(`policy-eval failed: ${err?.message || err}`);
             process.exit(1);
         }
     } else {
