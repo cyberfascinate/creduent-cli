@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 
+## [2.9.0] - 2026-12-18
+
+### Added
+- **Milestone 5.2 CLI Commands (`src/milestone52.ts`, `src/cli.ts`)**: Added `creduent http-sign` (RFC 9421 + `Content-Digest` wire signing), `creduent cimd` (OAuth Client ID Metadata Document `OKP`/`Ed25519` export), and `creduent policy-eval` (in-process `CREDUENT-014` APO evaluation).
+- **Security Policy (`SECURITY.md`)**: Added standard vulnerability reporting policy matching the Creduent SDK repositories.
+
 ## [2.8.2] - 2026-12-10
 
 ### Fixed
