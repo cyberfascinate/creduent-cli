@@ -65,11 +65,36 @@ export function normalizeCreduentUri(raw: string): string {
 }
 
 /**
+ * Validate and normalize a resolver base URL (rejects shell metacharacters and unsafe schemes).
+ */
+export function validateResolverBaseUrl(baseUrl: string = DEFAULT_RESOLVER_BASE_URL): string {
+    const raw = String(baseUrl ?? "").trim();
+    if (!raw || /[\s\r\n\0&|<>^%"']/.test(raw)) {
+        throw new Error(`Invalid resolver base URL "${baseUrl}".`);
+    }
+    let parsed: URL;
+    try {
+        parsed = new URL(raw);
+    } catch {
+        throw new Error(`Invalid resolver base URL "${baseUrl}".`);
+    }
+    const isLocalHttp =
+        parsed.protocol === "http:" && (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1");
+    if (parsed.protocol !== "https:" && !isLocalHttp) {
+        throw new Error(`Unsafe resolver base URL scheme "${parsed.protocol}". Expected https://.`);
+    }
+    if (parsed.username || parsed.password) {
+        throw new Error("Resolver base URL must not contain credentials.");
+    }
+    return raw.replace(/\/+$/, "");
+}
+
+/**
  * Build the public resolver URL for a Creduent URI.
  */
 export function buildResolverUrl(rawUri: string, baseUrl: string = DEFAULT_RESOLVER_BASE_URL): string {
     const canonical = normalizeCreduentUri(rawUri);
-    const cleanBase = baseUrl.replace(/\/+$/, "");
+    const cleanBase = validateResolverBaseUrl(baseUrl);
     return `${cleanBase}/resolver?uri=${encodeURIComponent(canonical)}`;
 }
 
